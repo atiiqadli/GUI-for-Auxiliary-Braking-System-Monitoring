@@ -1,0 +1,748 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>ESP32 · Live Monitor</title>
+<link rel="preconnect" href="https://fonts.googleapis.com" />
+<link href="https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Inter:wght@300;400;600&display=swap" rel="stylesheet" />
+<style>
+/* ── Tokens ─────────────────────────────────────────── */
+:root {
+  --bg:        #060D1F;
+  --surface:   #0D1830;
+  --card:      #111E38;
+  --border:    #1E3060;
+  --cyan:      #00FFD1;
+  --cyan-dim:  #00b394;
+  --red:       #FF3C6E;
+  --amber:     #FFB830;
+  --text:      #C8D8F0;
+  --muted:     #5A7BAA;
+  --mono:      'Share Tech Mono', monospace;
+  --sans:      'Inter', sans-serif;
+  --radius:    6px;
+  --glow-c:    0 0 12px rgba(0,255,209,0.35);
+  --glow-r:    0 0 12px rgba(255,60,110,0.4);
+}
+
+/* ── Reset ──────────────────────────────────────────── */
+*, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+body {
+  background: var(--bg);
+  color: var(--text);
+  font-family: var(--sans);
+  font-size: 14px;
+  min-height: 100vh;
+  overflow-x: hidden;
+}
+
+/* ── Grid dot background ────────────────────────────── */
+body::before {
+  content: '';
+  position: fixed; inset: 0;
+  background-image:
+    radial-gradient(circle, rgba(0,255,209,0.06) 1px, transparent 1px);
+  background-size: 28px 28px;
+  pointer-events: none;
+  z-index: 0;
+}
+
+/* ── Layout shell ───────────────────────────────────── */
+.shell {
+  position: relative; z-index: 1;
+  max-width: 960px;
+  margin: 0 auto;
+  padding: 24px 20px 60px;
+}
+
+/* ── Header ─────────────────────────────────────────── */
+header {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  border-bottom: 1px solid var(--border);
+  padding-bottom: 18px;
+  margin-bottom: 28px;
+  gap: 16px;
+  flex-wrap: wrap;
+}
+.brand {
+  display: flex;
+  flex-direction: column;
+  gap: 4px;
+}
+.brand-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  color: var(--muted);
+  text-transform: uppercase;
+}
+.brand-title {
+  font-family: var(--mono);
+  font-size: 26px;
+  color: var(--cyan);
+  letter-spacing: 0.04em;
+  line-height: 1;
+  text-shadow: var(--glow-c);
+}
+
+/* ── Live badge ─────────────────────────────────────── */
+.status-bar {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  gap: 6px;
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+}
+.live-badge {
+  display: flex;
+  align-items: center;
+  gap: 7px;
+  color: var(--cyan);
+  font-size: 12px;
+}
+.live-dot {
+  width: 8px; height: 8px;
+  border-radius: 50%;
+  background: var(--cyan);
+  box-shadow: var(--glow-c);
+  animation: pulse 1.8s ease-in-out infinite;
+}
+.live-dot.offline {
+  background: var(--muted);
+  box-shadow: none;
+  animation: none;
+}
+@keyframes pulse {
+  0%,100% { opacity: 1; transform: scale(1); }
+  50%      { opacity: 0.4; transform: scale(0.75); }
+}
+
+/* ── Section label ───────────────────────────────────── */
+.section-label {
+  font-family: var(--mono);
+  font-size: 10px;
+  letter-spacing: 0.2em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 12px;
+}
+
+/* ── Card grid ───────────────────────────────────────── */
+.grid-3 {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.grid-2 {
+  display: grid;
+  grid-template-columns: repeat(2, 1fr);
+  gap: 14px;
+  margin-bottom: 14px;
+}
+.grid-1 {
+  display: grid;
+  grid-template-columns: 1fr;
+  gap: 14px;
+  margin-bottom: 24px;
+}
+
+/* ── Card base ───────────────────────────────────────── */
+.card {
+  background: var(--card);
+  border: 1px solid var(--border);
+  border-radius: var(--radius);
+  padding: 16px 18px;
+  position: relative;
+  overflow: hidden;
+  transition: border-color 0.3s, box-shadow 0.3s;
+}
+.card::before {
+  content: '';
+  position: absolute;
+  top: 0; left: 0; right: 0;
+  height: 2px;
+  background: var(--border);
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.card.active::before {
+  background: var(--cyan);
+  box-shadow: var(--glow-c);
+}
+.card.active {
+  border-color: var(--cyan-dim);
+}
+.card.warn::before  { background: var(--amber); }
+.card.err::before   { background: var(--red); box-shadow: var(--glow-r); }
+
+.card-pin {
+  font-family: var(--mono);
+  font-size: 9px;
+  letter-spacing: 0.18em;
+  color: var(--muted);
+  text-transform: uppercase;
+  margin-bottom: 10px;
+}
+.card-label {
+  font-size: 11px;
+  font-weight: 600;
+  color: var(--text);
+  letter-spacing: 0.06em;
+  text-transform: uppercase;
+  margin-bottom: 8px;
+}
+.card-value {
+  font-family: var(--mono);
+  font-size: 22px;
+  color: var(--muted);
+  transition: color 0.3s, text-shadow 0.3s;
+}
+.card-value.on {
+  color: var(--cyan);
+  text-shadow: var(--glow-c);
+}
+.card-value.off  { color: var(--muted); }
+.card-value.play { color: var(--amber); }
+
+/* ── Blink LED dot (animation period follows blink_interval_ms) ── */
+.blink-dot {
+  display: inline-block;
+  width: 12px; height: 12px;
+  border-radius: 50%;
+  background: var(--border);
+  margin-right: 10px;
+  vertical-align: middle;
+}
+.blink-dot.blinking {
+  background: var(--amber);
+  box-shadow: 0 0 10px rgba(255,184,48,0.6);
+  animation: ledblink 1s steps(1, end) infinite;   /* duration set from JS */
+}
+@keyframes ledblink {
+  0%   { opacity: 1; }
+  50%  { opacity: 0.12; }
+}
+
+/* ── Sub-values ──────────────────────────────────────── */
+.card-sub {
+  font-family: var(--mono);
+  font-size: 11px;
+  color: var(--muted);
+  margin-top: 6px;
+}
+.card-sub span { color: var(--cyan-dim); }
+
+/* ── Switch row ─────────────────────────────────────── */
+.switch-row {
+  display: flex;
+  gap: 10px;
+  margin-top: 8px;
+}
+.switch-pill {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 5px;
+  flex: 1;
+}
+.pill-led {
+  width: 18px; height: 18px;
+  border-radius: 50%;
+  background: var(--border);
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.pill-led.on {
+  background: var(--cyan);
+  box-shadow: var(--glow-c);
+}
+.pill-label {
+  font-family: var(--mono);
+  font-size: 9px;
+  color: var(--muted);
+  text-transform: uppercase;
+  letter-spacing: 0.1em;
+  text-align: center;
+}
+
+/* ── Volume bar ─────────────────────────────────────── */
+.vol-track {
+  height: 6px;
+  background: var(--border);
+  border-radius: 3px;
+  overflow: hidden;
+  margin-top: 10px;
+}
+.vol-fill {
+  height: 100%;
+  background: linear-gradient(90deg, var(--cyan-dim), var(--cyan));
+  border-radius: 3px;
+  transition: width 0.5s;
+  box-shadow: var(--glow-c);
+}
+
+/* ── Footer ──────────────────────────────────────────── */
+footer {
+  position: fixed;
+  bottom: 0; left: 0; right: 0;
+  background: var(--surface);
+  border-top: 1px solid var(--border);
+  padding: 8px 24px;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-family: var(--mono);
+  font-size: 10px;
+  color: var(--muted);
+  z-index: 10;
+}
+.footer-left  { display: flex; gap: 24px; }
+.footer-right { color: var(--muted); }
+
+/* ── Refresh indicator ───────────────────────────────── */
+.refresh-bar {
+  position: fixed;
+  top: 0; left: 0;
+  height: 2px;
+  background: var(--cyan);
+  box-shadow: var(--glow-c);
+  z-index: 99;
+  width: 0%;
+  transition: width 0.2s linear, opacity 0.3s;
+}
+
+/* ── Skeleton ────────────────────────────────────────── */
+@keyframes shimmer {
+  0%   { background-position: -400px 0; }
+  100% { background-position:  400px 0; }
+}
+.skeleton {
+  background: linear-gradient(90deg, var(--card) 25%, var(--surface) 50%, var(--card) 75%);
+  background-size: 400px 100%;
+  animation: shimmer 1.4s infinite;
+  border-radius: 3px;
+  height: 22px;
+  width: 60%;
+}
+
+/* ── Error banner ────────────────────────────────────── */
+.error-banner {
+  background: rgba(255,60,110,0.1);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  padding: 12px 16px;
+  color: var(--red);
+  font-family: var(--mono);
+  font-size: 12px;
+  margin-bottom: 20px;
+  display: none;
+}
+.error-banner.show { display: block; }
+
+/* ── License plate ───────────────────────────────────── */
+.plate-wrap { display: flex; justify-content: center; margin: 4px 0 24px; }
+.plate {
+  background: #F4F4F0;
+  color: #111;
+  border: 4px solid #111;
+  border-radius: 8px;
+  padding: 10px 34px;
+  font-family: var(--mono);
+  font-size: 44px;
+  letter-spacing: 0.12em;
+  box-shadow: 0 0 0 2px #888, 0 6px 20px rgba(0,0,0,0.5);
+  text-align: center;
+}
+.plate-caption {
+  font-family: var(--mono); font-size: 9px; letter-spacing: 0.2em;
+  color: var(--muted); text-transform: uppercase; text-align: center; margin-top: 8px;
+}
+
+/* ── Warning banner + sound toggle ───────────────────── */
+.warning-banner {
+  display: none;
+  background: rgba(255,60,110,0.15);
+  border: 1px solid var(--red);
+  border-radius: var(--radius);
+  padding: 14px 16px;
+  margin-bottom: 20px;
+  color: var(--red);
+  font-family: var(--mono);
+  font-size: 15px;
+  letter-spacing: 0.1em;
+  text-align: center;
+  box-shadow: var(--glow-r);
+  animation: flash 0.8s steps(2, start) infinite;
+}
+.warning-banner.show { display: block; }
+@keyframes flash { to { background: rgba(255,60,110,0.38); } }
+.sound-btn {
+  background: var(--surface); color: var(--cyan);
+  border: 1px solid var(--cyan-dim); border-radius: 4px;
+  padding: 4px 10px; cursor: pointer;
+  font-family: var(--mono); font-size: 11px;
+}
+.sound-btn.on { background: var(--cyan); color: var(--bg); }
+
+/* ── Responsive ──────────────────────────────────────── */
+@media (max-width: 640px) {
+  .grid-3 { grid-template-columns: 1fr 1fr; }
+  .grid-2 { grid-template-columns: 1fr; }
+  .brand-title { font-size: 20px; }
+  .plate { font-size: 30px; padding: 8px 20px; }
+}
+@media (max-width: 420px) {
+  .grid-3 { grid-template-columns: 1fr; }
+}
+</style>
+</head>
+<body>
+
+<div class="refresh-bar" id="refreshBar"></div>
+
+<div class="shell">
+
+  <!-- ── Header ─────────────────────────────────────── -->
+  <header>
+    <div class="brand">
+      <span class="brand-label">IoT Monitor · ESP32 + Blynk</span>
+      <span class="brand-title">BOARD&nbsp;STATUS</span>
+    </div>
+    <div class="status-bar">
+      <div class="live-badge">
+        <div class="live-dot" id="liveDot"></div>
+        <span id="liveLabel">CONNECTING</span>
+      </div>
+      <span id="syncTime">Last sync: —</span>
+      <span id="uptimeDisplay">Uptime: —</span>
+      <button class="sound-btn" id="soundBtn" type="button">🔈 CLICK ANYWHERE TO ARM SOUND</button>
+    </div>
+  </header>
+
+  <!-- ── Error banner ──────────────────────────────── -->
+  <div class="error-banner" id="errorBanner">
+    ⚠ Could not fetch data from GitHub Gist. Check GIST_ID and token, then
+    re-deploy. See README.md for setup steps.
+  </div>
+
+  <!-- ── Warning banner ────────────────────────────── -->
+  <div class="warning-banner" id="warningBanner">⚠ WARNING — TRIGGER ACTIVE ⚠</div>
+
+  <!-- ── License plate ─────────────────────────────── -->
+  <div class="plate-wrap">
+    <div>
+      <div class="plate" id="plate">—</div>
+      <div class="plate-caption">Registered vehicle</div>
+    </div>
+  </div>
+
+  <!-- ── Output states ─────────────────────────────── -->
+  <p class="section-label">Output States</p>
+  <div class="grid-2">
+
+    <div class="card" id="cardBlinkLed">
+      <div class="card-pin">GPIO 12 · Blink LED</div>
+      <div class="card-label">Blink LED</div>
+      <div class="card-value off"><span class="blink-dot" id="blinkDot"></span><span id="valBlinkLed">◯ OFF</span></div>
+    </div>
+
+    <div class="card" id="cardSimulink">
+      <div class="card-pin">GPIO 35 · Mega Pin 12</div>
+      <div class="card-label">Simulink Trigger</div>
+      <div class="card-value off" id="valSimulink">CLEAR</div>
+    </div>
+
+  </div>
+
+  <!-- ── Music + blink config ──────────────────────── -->
+  <div class="grid-2">
+
+    <div class="card" id="cardMusic">
+      <div class="card-pin">DFPlayer Mini · V3</div>
+      <div class="card-label">Warning Audio</div>
+      <div class="card-value off" id="valMusic">STOPPED</div>
+      <div class="card-sub">Volume: <span id="valVolume">30</span>/30
+        <div class="vol-track" style="margin-top:8px">
+          <div class="vol-fill" id="volFill" style="width:100%"></div>
+        </div>
+      </div>
+    </div>
+
+    <div class="card" id="cardBlink">
+      <div class="card-pin">V2 / V4 · Blink Control</div>
+      <div class="card-label">Blink Status</div>
+      <div class="card-value off" id="valBlink">IDLE</div>
+      <div class="card-sub">Interval: <span id="valInterval">10</span> ms</div>
+    </div>
+
+  </div>
+
+  <!-- ── Switches · SW3 ↔ SW1 fully flipped (dot + label) ── -->
+  <p class="section-label" style="margin-top:10px">Switch Array · GPIO 25 / 26 / 27</p>
+  <div class="grid-1">
+    <div class="card" id="cardSwitches">
+      <div class="card-label">Switch → LED States</div>
+      <div class="switch-row">
+
+        <!-- Leftmost: SW3 (both indicator dot and label) -->
+        <div class="switch-pill">
+          <div class="pill-led" id="sw3Led"></div>
+          <span class="pill-label">Fully Laden<br>GPIO 25→23</span>
+        </div>
+
+        <!-- Middle: SW2 unchanged -->
+        <div class="switch-pill">
+          <div class="pill-led" id="sw2Led"></div>
+          <span class="pill-label">Half Laden<br>GPIO 26→32</span>
+        </div>
+
+        <!-- Rightmost: SW1 (both indicator dot and label) -->
+        <div class="switch-pill">
+          <div class="pill-led" id="sw1Led"></div>
+          <span class="pill-label">Non Laden<br>GPIO 27→33</span>
+        </div>
+
+      </div>
+    </div>
+  </div>
+
+</div><!-- /shell -->
+
+<footer>
+  <div class="footer-left">
+    <span>ESP32 · Blynk IoT</span>
+    <span id="footerGistId">Gist: loading…</span>
+  </div>
+  <div class="footer-right" id="footerRefresh">Refreshing every 60 s</div>
+</footer>
+
+
+<script>
+// ── CONFIG ─────────────────────────────────────────────────
+// Matches GIST_ID in BLynk_Connect_v3_simulink.ino
+const GIST_ID = "b50f62eb36a096daf15546c60cfcdd63";
+const REFRESH_MS = 60000;   // 60 s (keeps unauthenticated GitHub API under 60 req/h)
+const STALE_MS   = 90000;   // no Gist update for 90 s (board pushes every 30 s) = device offline
+const PLATE_NUMBER = "PJP 4201";   // ← fixed license plate shown on the dashboard
+
+// ── DOM refs ───────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const refreshBar   = $('refreshBar');
+const errorBanner  = $('errorBanner');
+const liveDot      = $('liveDot');
+const liveLabel    = $('liveLabel');
+
+// ── Plate (fixed) ──────────────────────────────────────────
+$('plate').textContent = PLATE_NUMBER;
+
+// ── Warning sound (Web Audio — no audio file needed) ───────
+let audioCtx = null;
+let soundEnabled = true;
+let lastWarnCount = null;
+let warningActive = false;
+let pendingAlert = false;
+
+try {
+  audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+  audioCtx.addEventListener('statechange', () => updateSoundBtn());
+} catch (e) { console.warn('Web Audio unavailable', e); }
+
+function updateSoundBtn() {
+  const btn   = $('soundBtn');
+  const armed = audioCtx && audioCtx.state === 'running';
+  btn.classList.toggle('on', soundEnabled && armed);
+  if (!soundEnabled) btn.textContent = '🔇 ALERT SOUND MUTED';
+  else if (armed)    btn.textContent = '🔊 ALERT SOUND ON';
+  else               btn.textContent = '🔈 CLICK ANYWHERE TO ARM SOUND';
+}
+
+function armAudio() {
+  if (!audioCtx || audioCtx.state === 'running') return;
+  audioCtx.resume().then(() => {
+    updateSoundBtn();
+    if (pendingAlert && warningActive) { pendingAlert = false; playWarning(); }
+  }).catch(() => {});
+}
+['click', 'pointerup', 'touchend', 'keydown'].forEach(ev =>
+  window.addEventListener(ev, armAudio, { passive: true }));
+
+$('soundBtn').addEventListener('click', () => {
+  soundEnabled = !soundEnabled;
+  if (!soundEnabled) pendingAlert = false;
+  updateSoundBtn();
+  if (soundEnabled && audioCtx) {
+    audioCtx.resume().then(() => { updateSoundBtn(); playWarning(); });   // test beep
+  }
+});
+
+function playWarning() {
+  if (!soundEnabled || !audioCtx) return;
+  if (audioCtx.state !== 'running') { pendingAlert = true; return; }
+  const t0 = audioCtx.currentTime;
+  for (let i = 0; i < 6; i++) {
+    const osc  = audioCtx.createOscillator();
+    const gain = audioCtx.createGain();
+    osc.type = 'square';
+    osc.frequency.value = i % 2 ? 660 : 990;
+    gain.gain.setValueAtTime(0.0001, t0 + i * 0.5);
+    gain.gain.exponentialRampToValueAtTime(0.25, t0 + i * 0.5 + 0.02);
+    gain.gain.exponentialRampToValueAtTime(0.0001, t0 + i * 0.5 + 0.45);
+    osc.connect(gain).connect(audioCtx.destination);
+    osc.start(t0 + i * 0.5);
+    osc.stop(t0 + i * 0.5 + 0.5);
+  }
+}
+
+function handleWarning(d) {
+  warningActive = !!d.warning;
+  $('warningBanner').classList.toggle('show', warningActive);
+  if (!warningActive) pendingAlert = false;
+  const count = d.warning_count ?? 0;
+  // Sound on a NEW trigger. A count drop (reboot) also counts as new.
+  const isNew = lastWarnCount === null ? warningActive : count !== lastWarnCount;
+  if (isNew && warningActive) playWarning();
+  lastWarnCount = count;
+}
+
+updateSoundBtn();
+
+// ── Fetch & render ─────────────────────────────────────────
+async function fetchData() {
+  refreshBar.style.width = '0%';
+  refreshBar.style.opacity = '1';
+  await sleep(50);
+  refreshBar.style.transition = 'width 1.5s linear';
+  refreshBar.style.width = '80%';
+
+  try {
+    const res = await fetch(
+      `https://api.github.com/gists/${GIST_ID}`,
+      { cache: 'no-store', headers: { Accept: 'application/vnd.github.v3+json' } }
+    );
+    if (!res.ok) throw new Error(`HTTP ${res.status}`);
+
+    const gist = await res.json();
+    const raw  = gist.files['esp32_data.json']?.content;
+    if (!raw) throw new Error('esp32_data.json not found in Gist');
+
+    const data = JSON.parse(raw);
+    errorBanner.classList.remove('show');
+
+    const ageMs = Date.now() - new Date(gist.updated_at).getTime();
+    const stale = !(ageMs < STALE_MS);
+    if (stale) {
+      render({
+        ...data,
+        warning: false,
+        simulink_trigger: false,
+        is_blinking: false,
+        is_playing: false,
+        switches: {},
+        warning_count: lastWarnCount ?? data.warning_count ?? 0
+      }, ageMs);
+      setLive(false, 'DEVICE OFFLINE');
+    } else {
+      render(data);
+      setLive(true);
+    }
+  } catch (err) {
+    console.error(err);
+    setLive(false);
+    errorBanner.classList.add('show');
+  } finally {
+    refreshBar.style.transition = 'width 0.2s linear';
+    refreshBar.style.width = '100%';
+    await sleep(300);
+    refreshBar.style.opacity = '0';
+    refreshBar.style.transition = '';
+    refreshBar.style.width = '0%';
+  }
+}
+
+function render(d, staleAgeMs = null) {
+  const now = new Date().toLocaleTimeString();
+  $('syncTime').textContent = `Last sync: ${now}`;
+  $('uptimeDisplay').textContent = staleAgeMs === null
+    ? `Uptime: ${d.timestamp ?? '—'}`
+    : `Device last seen: ${fmtAge(staleAgeMs)} ago`;
+  $('footerGistId').textContent = `Gist: ${GIST_ID.slice(0, 10)}…`;
+
+  handleWarning(d);
+
+  // Blinking — single GPIO 12 LED
+  const blink = !!d.is_blinking;
+  setCard('cardBlink', 'valBlink', blink, 'ACTIVE', 'IDLE');
+  $('valInterval').textContent = d.blink_interval_ms ?? 10;
+
+  setCard('cardBlinkLed', 'valBlinkLed', blink, 'BLINKING', '◯ OFF', true, 'play');
+  const dot = $('blinkDot');
+  const iv  = Math.max(10, d.blink_interval_ms ?? 10);
+  dot.className = 'blink-dot' + (blink ? ' blinking' : '');
+  // Clamp to 100 ms so the dot stays visible even at 10–20 ms real toggle rate
+  dot.style.animationDuration = blink ? `${Math.max(100, iv * 2)}ms` : '';
+
+  // Simulink trigger (GPIO 35)
+  setCard('cardSimulink', 'valSimulink', !!d.simulink_trigger, '⚡ TRIGGERED', 'CLEAR', true, 'play');
+
+  // Music
+  const playing = !!d.is_playing;
+  setCard('cardMusic', 'valMusic', playing, '▶ PLAYING', '■ STOPPED', false, 'play');
+  const vol = d.volume ?? 30;
+  $('valVolume').textContent = vol;
+  $('volFill').style.width = `${(vol / 30) * 100}%`;
+
+  // Switches — DOM is laid out left→right as SW3, SW2, SW1.
+  // Order here mirrors the visual order so the indicator dot sits directly
+  // under the matching label.
+  setLed('sw3Led', d.switches?.sw3);   // leftmost dot  → SW3 (GPIO 25→23)
+  setLed('sw2Led', d.switches?.sw2);   // middle dot    → SW2 (GPIO 26→32)
+  setLed('sw1Led', d.switches?.sw1);   // rightmost dot → SW1 (GPIO 27→33)
+}
+
+function setCard(cardId, valId, active, onText, offText, warn = false, customClass = null) {
+  const card = $(cardId);
+  const val  = $(valId);
+  card.className = 'card' + (active ? (warn ? ' warn' : ' active') : '');
+  val.className  = 'card-value ' + (active ? (customClass ?? 'on') : 'off');
+  val.textContent = active ? onText : offText;
+}
+
+function setLed(id, on) {
+  const el = $(id);
+  if (el) el.className = 'pill-led' + (on ? ' on' : '');
+}
+
+function fmtAge(ms) {
+  const m = Math.floor(ms / 60000);
+  if (m < 1)  return `${Math.floor(ms / 1000)} s`;
+  if (m < 60) return `${m} min`;
+  const h = Math.floor(m / 60);
+  return h < 48 ? `${h} h` : `${Math.floor(h / 24)} d`;
+}
+
+function setLive(online, offlineLabel = 'OFFLINE') {
+  liveDot.className  = 'live-dot' + (online ? '' : ' offline');
+  liveLabel.textContent = online ? 'LIVE' : offlineLabel;
+  liveLabel.style.color = online ? 'var(--cyan)' : 'var(--red)';
+}
+
+function sleep(ms) { return new Promise(r => setTimeout(r, ms)); }
+
+// ── Countdown in footer ────────────────────────────────────
+let countdown = REFRESH_MS / 1000;
+setInterval(() => {
+  countdown--;
+  if (countdown <= 0) countdown = REFRESH_MS / 1000;
+  $('footerRefresh').textContent = `Next refresh in ${countdown}s`;
+}, 1000);
+
+// ── Init ───────────────────────────────────────────────────
+fetchData();
+setInterval(fetchData, REFRESH_MS);
+</script>
+</body>
+</html>
